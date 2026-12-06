@@ -1,8 +1,9 @@
+import argparse
 import socket
 import threading
 
 
-def handle_client(client_socket):
+def handle_client(client_socket, directory):
     request = client_socket.recv(1024).decode()  # decode bytes to str
 
     request_header, _request_body = request.split("\r\n\r\n", 1)
@@ -42,6 +43,26 @@ def handle_client(client_socket):
         response_body = user_agent
 
         response = (status_line + response_headers + response_body).encode()
+    elif directory is not None and request_target.startswith("/files/"):
+        filename = request_target.split("/")[-1]
+
+        try:
+            with open(f"{directory}/{filename}", "r", encoding="utf-8") as file:
+                content = file.read()
+                print(content)
+        except FileNotFoundError:
+            content = None
+            print("File was not found.")
+
+        if content is not None:
+            status_line = "HTTP/1.1 200 OK\r\n"
+            response_headers = f"Content-Type: application/octet-stream\r\nContent-Length: {len(content)}\r\n\r\n"
+            response_body = content
+
+            response = (status_line + response_headers + response_body).encode()
+        else:
+            response = b"HTTP/1.1 404 Not Found\r\n\r\n"
+
     else:
         response = b"HTTP/1.1 404 Not Found\r\n\r\n"
 
@@ -51,6 +72,9 @@ def handle_client(client_socket):
 
 def main():
     print("Logs from your program will appear here!")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--directory")
+    args = parser.parse_args()
 
     # makes a listening socket to listen to client
     server_socket = socket.create_server(("localhost", 4221), reuse_port=True)
@@ -58,7 +82,9 @@ def main():
     while True:
         client_socket, _client_address = server_socket.accept()
 
-        thread = threading.Thread(target=handle_client, args=(client_socket,))
+        thread = threading.Thread(
+            target=handle_client, args=(client_socket, args.directory)
+        )
         thread.start()
 
         print("threads:", threading.active_count())
